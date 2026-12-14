@@ -32,8 +32,14 @@ const longDate = (day: string) =>
   new Date(`${day}T12:00:00`).toLocaleDateString("en-IN", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
 const Profile = () => {
-  const { customer, token, loading, signOut } = useClientAuth();
+  const { token } = useClientAuth();
+  return <AccountBookings key={token} />;
+};
+
+const AccountBookings = () => {
+  const { customer, token, loading, signOut, refresh } = useClientAuth();
   const [bookings, setBookings] = useState<CustomerBooking[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [fetching, setFetching] = useState(true);
   const [cancelTarget, setCancelTarget] = useState<CustomerBooking | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -41,15 +47,17 @@ const Profile = () => {
   const fetchBookings = useCallback(async () => {
     if (!token) return;
     setFetching(true);
+    setLoadFailed(false);
     try {
       const res = await api<{ bookings: CustomerBooking[] }>("myBookings", {}, token);
       setBookings(res.bookings);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Could not load your bookings.");
+      setLoadFailed(true);
+      if (err instanceof ApiError && err.code === "AUTH") void refresh();
     } finally {
       setFetching(false);
     }
-  }, [token]);
+  }, [token, refresh]);
 
   useEffect(() => {
     fetchBookings();
@@ -113,6 +121,11 @@ const Profile = () => {
             {fetching ? (
               <div className="flex justify-center py-10">
                 <Loader2 className="animate-spin text-primary" size={22} />
+              </div>
+            ) : loadFailed ? (
+              <div role="alert" className="space-y-3 py-8 text-center">
+                <p>We couldn’t load your bookings. Check your connection and try again.</p>
+                <Button variant="outline" onClick={fetchBookings}>Try again</Button>
               </div>
             ) : bookings.length === 0 ? (
               <div className="text-center py-12 space-y-3">

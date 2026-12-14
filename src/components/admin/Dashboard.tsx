@@ -6,7 +6,7 @@ import { AlertCircle, CalendarCheck, CalendarClock, Inbox, TrendingDown, Trendin
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAdminData } from '@/contexts/AdminContext';
-import { eventTypeLabel } from '@/lib/booking';
+import { venueToday, eventTypeLabel } from '@/lib/booking';
 import { formatCurrency, formatDate } from '@/lib/exportUtils';
 import { cn } from '@/lib/utils';
 
@@ -40,9 +40,9 @@ export function Dashboard() {
 
   const stats = useMemo(() => {
     if (!data) return null;
-    const today = format(new Date(), 'yyyy-MM-dd');
+    const today = format(venueToday(), 'yyyy-MM-dd');
     const thisMonth = today.slice(0, 7);
-    const lastMonth = format(subMonths(new Date(), 1), 'yyyy-MM');
+    const lastMonth = format(subMonths(venueToday(), 1), 'yyyy-MM');
     const byId = new Map(data.bookings.map(b => [b.id, b]));
     const total = (month: string, type: 'income' | 'expense') =>
       sum(data.money.filter(m => m.type === type && m.date.startsWith(month)).map(m => m.amount));
@@ -52,7 +52,7 @@ export function Dashboard() {
     const lastProfit = total(lastMonth, 'income') - total(lastMonth, 'expense');
 
     const months = Array.from({ length: 6 }, (_, i) => {
-      const d = subMonths(new Date(), 5 - i);
+      const d = subMonths(venueToday(), 5 - i);
       const key = format(d, 'yyyy-MM');
       return { month: format(d, 'MMM'), Income: total(key, 'income'), Expenses: total(key, 'expense') };
     });

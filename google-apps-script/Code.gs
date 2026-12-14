@@ -134,7 +134,7 @@ const ROUTES = {
 
 function handle_(req) {
   try {
-    const route = req && Object.prototype.hasOwnProperty.call(ROUTES, req.action) && ROUTES[req.action];
+    const route = req && typeof req.action === 'string' && Object.prototype.hasOwnProperty.call(ROUTES, req.action) && ROUTES[req.action];
     if (!route) throw fail_('Unknown action', 'INVALID');
     return json_({ ok: true, data: route(req) });
   } catch (err) {
@@ -196,20 +196,21 @@ function apiSendCode_(req) {
   const purpose = req.purpose === 'admin' ? 'admin' : 'customer';
   const s = settings_();
   if (purpose === 'admin' && googleAdminEnabled_()) throw fail_('Sign in with Google.', 'AUTH');
+  if (purpose === 'customer' && !apiStatus_().configured) throw fail_('Online booking is not open yet.', 'CLOSED');
+
+  const cache = CacheService.getScriptCache();
+  const sendsKey = 'code-sends:' + hash_(email);
+  const sends = Number(cache.get(sendsKey) || 0);
+  if (sends >= CODE_SENDS_PER_WINDOW) throw fail_('Too many codes requested. Please wait 15 minutes and try again.', 'RATE_LIMIT');
+
+  // Apply the same limit to every address, including unknown staff.
+  cache.put(sendsKey, String(sends + 1), 15 * 60);
   if (purpose === 'admin' && !adminRole_(email)) {
     // Same reply as success so the admin list can't be probed.
     return { sent: true };
   }
-  if (purpose === 'customer' && !apiStatus_().configured) throw fail_('Online booking is not open yet.', 'CLOSED');
-
-  const cache = CacheService.getScriptCache();
-  const sendsKey = 'code-sends:' + email;
-  const sends = Number(cache.get(sendsKey) || 0);
-  if (sends >= CODE_SENDS_PER_WINDOW) throw fail_('Too many codes requested. Please wait 15 minutes and try again.', 'RATE_LIMIT');
-
   const code = randomCode_();
   cache.put(codeKey_(purpose, email), JSON.stringify({ hash: hash_(code), attempts: 0, expires: Date.now() + CODE_TTL_SECONDS * 1000 }), CODE_TTL_SECONDS);
-  cache.put(sendsKey, String(sends + 1), 15 * 60);
 
   const venue = s.venueName || 'Dhanlakshmi Park Inn';
   sendMail_(email, `${code} is your ${venue} sign-in code`,
@@ -222,18 +223,22 @@ function apiVerifyCode_(req) {
   const email = normEmail_(req.email);
   const purpose = req.purpose === 'admin' ? 'admin' : 'customer';
   if (purpose === 'admin' && googleAdminEnabled_()) throw fail_('Sign in with Google.', 'AUTH');
-  const code = String(req.code || '').replace(/\D/g, '');
+  const code = req.code;
   const cache = CacheService.getScriptCache();
   const key = codeKey_(purpose, email);
   const raw = cache.get(key);
   if (!raw) throw fail_('This code has expired. Please request a new one.', 'CODE');
   const entry = JSON.parse(raw);
+  if (!(entry.expires > Date.now())) {
+    cache.remove(key);
+    throw fail_('This code has expired. Please request a new one.', 'CODE');
+  }
   entry.attempts += 1;
   if (entry.attempts > CODE_MAX_ATTEMPTS) {
     cache.remove(key);
     throw fail_('Too many wrong attempts. Please request a new code.', 'CODE');
   }
-  if (!safeEqual_(entry.hash, hash_(code))) {
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code) || !safeEqual_(entry.hash, hash_(code))) {
     // Keep the original expiry: wrong guesses must not extend the code's life.
     const left = Math.floor(((entry.expires || 0) - Date.now()) / 1000);
     if (left > 0) cache.put(key, JSON.stringify(entry), left);
@@ -292,6 +297,7 @@ function apiRequestAccess_(req) {
   const name = str_(req.name, 100, true, 'Name');
   const mobile = mobile_(req.mobile);
   return withLock_(() => {
+    requireCustomer_(req);
     const existing = findRow_('Customers', (c) => c.email === email);
     if (existing) return customerProfile_(email);
     insertRow_('Customers', { email, name, mobile, status: 'pending', requestedAt: new Date() });
@@ -304,17 +310,17 @@ function apiRequestAccess_(req) {
 }
 
 function apiBookingRequest_(req) {
-  const email = requireCustomer_(req);
-  const s = settings_();
-  if (!isBookingOpen_(s)) throw fail_('Online booking is closed right now. Please call us.', 'CLOSED');
-  const customer = findRow_('Customers', (c) => c.email === email);
-  if (!customer || customer.status !== 'approved') {
-    throw fail_('Your account needs admin approval before you can book.', 'NOT_APPROVED');
-  }
-  const input = bookingInput_(req, false);
-  if (input.date < today_()) throw fail_('Please choose a future date.');
-
+  requireCustomer_(req);
   return withLock_(() => {
+    const email = requireCustomer_(req);
+    const s = settings_();
+    if (!isBookingOpen_(s)) throw fail_('Online booking is closed right now. Please call us.', 'CLOSED');
+    const customer = findRow_('Customers', (c) => c.email === email);
+    if (!customer || customer.status !== 'approved') {
+      throw fail_('Your account needs admin approval before you can book.', 'NOT_APPROVED');
+    }
+    const input = bookingInput_(req, false);
+    if (input.date < today_()) throw fail_('Please choose a future date.');
     if (bookedDates_().has(input.date)) throw fail_('Sorry, this date is already booked. Please choose another date.', 'CONFLICT');
     const mine = readTable_('Bookings').filter((b) => b.email === email && b.status === 'pending');
     if (mine.length >= MAX_PENDING_PER_CUSTOMER) {
@@ -350,6 +356,7 @@ function apiMyBookings_(req) {
 function apiMyBookingCancel_(req) {
   const email = requireCustomer_(req);
   return withLock_(() => {
+    requireCustomer_(req);
     const b = findRow_('Bookings', (x) => x.id === req.id && x.email === email);
     if (!b) throw fail_('Booking not found.', 'NOT_FOUND');
     if (b.status !== 'pending') throw fail_('Only requests that are still pending can be cancelled online. Please call us.');
@@ -399,7 +406,7 @@ function apiBookingCreate_(req) {
   const admin = requireAdmin_(req);
   const input = bookingInput_(req, true);
   const status = req.status === 'confirmed' ? 'confirmed' : 'pending';
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     if (status === 'confirmed' && bookedDates_().has(input.date)) {
       throw fail_(`${prettyDate_(input.date)} is already booked.`, 'CONFLICT');
     }
@@ -419,7 +426,8 @@ function apiBookingCreate_(req) {
 function apiBookingUpdate_(req) {
   const admin = requireAdmin_(req);
   const changes = req.changes || {};
-  return withLock_(() => {
+  if (typeof changes !== 'object' || Array.isArray(changes)) throw fail_('Invalid booking changes.');
+  return withAdminLock_(req, admin, () => {
     const b = findRow_('Bookings', (x) => x.id === req.id);
     if (!b) throw fail_('Booking not found.', 'NOT_FOUND');
     const isSuper = admin.role === 'super_admin';
@@ -475,9 +483,10 @@ function apiBookingUpdate_(req) {
 
 function apiBookingLock_(req) {
   const admin = requireAdmin_(req, 'super_admin');
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     const b = findRow_('Bookings', (x) => x.id === req.id);
     if (!b) throw fail_('Booking not found.', 'NOT_FOUND');
+    if (typeof req.locked !== 'boolean') throw fail_('Choose lock or unlock.');
     if (req.locked && b.status !== 'confirmed') throw fail_('Only confirmed bookings can be locked.');
     const patch = req.locked
       ? { locked: true, lockedBy: admin.email }
@@ -490,7 +499,7 @@ function apiBookingLock_(req) {
 
 function apiBookingDelete_(req) {
   const admin = requireAdmin_(req);
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     const b = findRow_('Bookings', (x) => x.id === req.id);
     if (!b) throw fail_('Booking not found.', 'NOT_FOUND');
     if (b.locked && admin.role !== 'super_admin') throw fail_('This booking is locked. A super admin must unlock it first.', 'LOCKED');
@@ -506,7 +515,7 @@ function apiCustomerDecide_(req) {
   const admin = requireAdmin_(req);
   const email = normEmail_(req.email);
   const status = oneOf_(req.status, CUSTOMER_STATUSES, 'status');
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     const c = findRow_('Customers', (x) => x.email === email);
     if (!c) throw fail_('Customer not found.', 'NOT_FOUND');
     const wasApproved = c.status === 'approved';
@@ -525,7 +534,7 @@ function apiCustomerDecide_(req) {
 function apiCustomerAdd_(req) {
   const admin = requireAdmin_(req);
   const email = normEmail_(req.email);
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     const row = {
       email, name: str_(req.name, 100), mobile: req.mobile ? mobile_(req.mobile) : '',
       status: 'approved', decidedBy: admin.email, decidedAt: new Date(), note: 'Added by admin',
@@ -552,7 +561,7 @@ function apiMoneyAdd_(req) {
     recordedBy: admin.email,
     recordedAt: new Date(),
   };
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     if (entry.bookingId && !findRow_('Bookings', (b) => b.id === entry.bookingId)) throw fail_('Booking not found.', 'NOT_FOUND');
     insertRow_('Money', entry);
     log_(admin.email, type === 'income' ? 'Recorded income' : 'Recorded an expense', `${category} · ₹${entry.amount}`);
@@ -562,7 +571,7 @@ function apiMoneyAdd_(req) {
 
 function apiMoneyDelete_(req) {
   const admin = requireAdmin_(req, 'super_admin');
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     const m = findRow_('Money', (x) => x.id === req.id);
     if (!m) throw fail_('Entry not found.', 'NOT_FOUND');
     deleteRow_('Money', m);
@@ -575,22 +584,38 @@ function apiSettingsSave_(req) {
   const admin = requireAdmin_(req, 'super_admin');
   const changes = {};
   if ('venueName' in req) changes.venueName = str_(req.venueName, 80, true, 'Venue name');
-  if ('bookingEnabled' in req) changes.bookingEnabled = req.bookingEnabled === true ? 'Yes' : 'No';
+  if ('bookingEnabled' in req) {
+    if (typeof req.bookingEnabled !== 'boolean') throw fail_('Choose whether to accept bookings.');
+    changes.bookingEnabled = req.bookingEnabled ? 'Yes' : 'No';
+  }
   if ('notifyEmail' in req) changes.notifyEmail = normEmail_(req.notifyEmail);
-  withLock_(() => Object.keys(changes).forEach((k) => setSetting_(k, changes[k])));
+  withAdminLock_(req, admin, () => {
+    Object.keys(changes).forEach((k) => setSetting_(k, changes[k]));
+  });
   invalidateAvailability_();
   log_(admin.email, 'Changed settings', Object.keys(changes).map((k) => `${SETTING_KEYS[k]}: ${changes[k]}`).join('; '));
   return apiStatus_();
+}
+
+// Require fresh proof of identity after any change in privileges.
+function revokeAdminAccess_(email) {
+  const props = PropertiesService.getScriptProperties();
+  const cache = CacheService.getScriptCache();
+  const sid = props.getProperty('admin-sid:' + email);
+  props.deleteProperty('admin-sid:' + email);
+  if (sid) cache.remove('admin-seen:' + sid);
+  cache.remove(codeKey_('admin', email));
 }
 
 function apiAdminAdd_(req) {
   const admin = requireAdmin_(req, 'super_admin');
   const email = normEmail_(req.email);
   const role = oneOf_(req.role, ['admin', 'super_admin'], 'role');
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     const existing = findRow_('Admins', (a) => a.email === email);
     if (existing) {
       if (email === settings_().ownerEmail) throw fail_('The owner is always a super admin.');
+      if (existing.role !== role) revokeAdminAccess_(email);
       updateRow_('Admins', existing, { role });
     } else {
       insertRow_('Admins', { email, role, addedBy: admin.email, addedAt: new Date() });
@@ -604,11 +629,11 @@ function apiAdminRemove_(req) {
   const admin = requireAdmin_(req, 'super_admin');
   const email = normEmail_(req.email);
   if (email === settings_().ownerEmail) throw fail_('The owner account cannot be removed.');
-  return withLock_(() => {
+  return withAdminLock_(req, admin, () => {
     const a = findRow_('Admins', (x) => x.email === email);
     if (!a) throw fail_('Admin not found.', 'NOT_FOUND');
     deleteRow_('Admins', a);
-    PropertiesService.getScriptProperties().deleteProperty('admin-sid:' + email);
+    revokeAdminAccess_(email);
     log_(admin.email, 'Removed an admin', email);
     return { removed: email };
   });
@@ -627,7 +652,7 @@ function apiImportBookings_(req) {
   Object.keys(SLOTS).forEach((k) => { slotLabels[k] = SLOTS[k].label; });
   let imported = 0;
   const skipped = [];
-  withLock_(() => {
+  withAdminLock_(req, admin, () => {
     rows.forEach((r, i) => {
       try {
         const status = statusMap[String(r.status || '').trim().toLowerCase()] || 'pending';
@@ -932,7 +957,7 @@ function randomCode_() {
 }
 
 function codeKey_(purpose, email) {
-  return 'code:' + purpose + ':' + email;
+  return 'code:' + purpose + ':' + hash_(email);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1070,6 +1095,15 @@ function log_(who, action, details) {
   }
 }
 
+// A write can wait up to 20 seconds. Recheck the session and privileges
+// after acquiring the lock, before using any earlier authorisation decision.
+function withAdminLock_(req, admin, fn) {
+  return withLock_(() => {
+    requireAdmin_(req, admin.role);
+    return fn();
+  });
+}
+
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) throw fail_('The system is busy. Please try again in a moment.', 'BUSY');
@@ -1092,8 +1126,8 @@ function str_(v, max, required, label) {
 }
 
 function normEmail_(v) {
-  const e = String(v || '').trim().toLowerCase();
-  if (e.length > 254 || !/^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/.test(e)) throw fail_('Please enter a valid email address.');
+  const e = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  if (e.length > 254 || !/^[^\s@<>"',;:\x00-\x1f\x7f]+@[^\s@<>"',;:\x00-\x1f\x7f]+\.[a-z]{2,}$/.test(e)) throw fail_('Please enter a valid email address.');
   return e;
 }
 
@@ -1104,13 +1138,14 @@ function mobile_(v) {
 }
 
 function guests_(v) {
-  const n = Number(v);
+  const n = typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v)) ? Number(v) : NaN;
   if (!Number.isInteger(n) || n < 1 || n > 5000) throw fail_('Please enter a valid number of guests.');
   return n;
 }
 
 function amount_(v, allowEmpty) {
   if (allowEmpty && (v === '' || v === null || v === undefined)) return '';
+  if (typeof v !== 'number' && !(typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v))) throw fail_('Please enter a valid amount.');
   const n = Math.round(Number(v) * 100) / 100;
   if (!isFinite(n) || n < 0 || n > 100000000) throw fail_('Please enter a valid amount.');
   if (!allowEmpty && n <= 0) throw fail_('Amount must be more than zero.');

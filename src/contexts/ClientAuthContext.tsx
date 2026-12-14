@@ -30,9 +30,24 @@ export function ClientAuthProvider({ children }: { children: React.ReactNode }) 
 
   const clearSession = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
+    setLoading(false);
     setToken(null);
     setCustomer(null);
   }, []);
+
+  // Keep open tabs aligned and discard replies belonging to a previous account.
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage || (event.key !== STORAGE_KEY && event.key !== null)) return;
+      const next = localStorage.getItem(STORAGE_KEY);
+      if (next === token) return;
+      setCustomer(null);
+      setLoading(!!next && isApiConfigured);
+      setToken(next);
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [token]);
 
   const signOut = useCallback(async () => {
     const current = token;
@@ -47,15 +62,18 @@ export function ClientAuthProvider({ children }: { children: React.ReactNode }) 
   const refresh = useCallback(async () => {
     if (!token) return;
     try {
-      setCustomer(await api<CustomerProfile>('me', {}, token));
+      const profile = await api<CustomerProfile>('me', {}, token);
+      if (localStorage.getItem(STORAGE_KEY) === token) setCustomer(profile);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'AUTH') clearSession();
+      if (err instanceof ApiError && err.code === 'AUTH' && localStorage.getItem(STORAGE_KEY) === token) clearSession();
     }
   }, [token, clearSession]);
 
   useEffect(() => {
     if (!token || !isApiConfigured) return;
-    refresh().finally(() => setLoading(false));
+    let active = true;
+    refresh().finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [token, refresh]);
 
   const sendCode = async (email: string) => {
@@ -74,7 +92,8 @@ export function ClientAuthProvider({ children }: { children: React.ReactNode }) 
   };
 
   const requestAccess = async (name: string, mobile: string) => {
-    setCustomer(await api<CustomerProfile>('requestAccess', { name, mobile }, token));
+    const profile = await api<CustomerProfile>('requestAccess', { name, mobile }, token);
+    if (token && localStorage.getItem(STORAGE_KEY) === token) setCustomer(profile);
   };
 
   const openSignIn = (onSignedIn?: () => void) => {

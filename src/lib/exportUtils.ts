@@ -1,7 +1,7 @@
 type Row = Record<string, unknown>;
 
 /** Cells a spreadsheet would evaluate as a formula rather than show as text. */
-const FORMULA_START = /^[=+\-@\t\r]/;
+const FORMULA_START = /^(?:\s*[=+\-@]|[\t\r\n])/;
 /** A plain number is never a formula, so numeric columns stay numeric. */
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 
@@ -41,12 +41,13 @@ export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
   }).format(amount);
 }
 
 export function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-IN', {
+  return new Date(dateStr + "T12:00:00").toLocaleDateString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric',
   });
 }
@@ -54,6 +55,6 @@ export function formatDate(dateStr: string): string {
 export function formatDateTime(dateStr: string): string {
   return new Date(dateStr).toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+    timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit',
   });
 }

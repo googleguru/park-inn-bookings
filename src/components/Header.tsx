@@ -159,13 +159,14 @@ const Header = () => {
       {/* Stays in the DOM so its height can transition, but `inert` while
           closed keeps the collapsed controls out of the tab order and the
           accessibility tree. `inert` is not in React 18's attribute types, so
-          it is spread through a cast rather than dropped. */}
+          it is spread as a string rather than dropped. */}
       <nav
         id="site-menu"
         aria-label="Site menu"
         className="site-menu"
+        aria-hidden={!isMenuOpen}
         data-open={isMenuOpen}
-        {...(isMenuOpen ? {} : ({ inert: "" } as any))}
+        {...(isMenuOpen ? {} : { inert: "" })}
       >
         {sections.map(({ id, label }) => (
           <button

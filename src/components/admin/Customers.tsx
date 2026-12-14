@@ -85,8 +85,8 @@ export function Customers() {
           </p>
         </div>
         <form onSubmit={submitNew} className="flex w-full flex-col gap-2 sm:flex-row xl:w-auto">
-          <Input value={newName} maxLength={100} onChange={(e) => setNewName(e.target.value)} placeholder="Name (optional)" className="h-10 sm:w-40" />
-          <Input type="email" value={newEmail} maxLength={254} onChange={(e) => setNewEmail(e.target.value)} placeholder="customer@gmail.com" className="h-10 sm:w-60" />
+          <Input value={newName} maxLength={100} onChange={(e) => setNewName(e.target.value)} aria-label="Customer name" placeholder="Name (optional)" className="h-10 sm:w-40" />
+          <Input type="email" value={newEmail} maxLength={254} onChange={(e) => setNewEmail(e.target.value)} aria-label="Customer email" placeholder="customer@gmail.com" className="h-10 sm:w-60" />
           <Button type="submit" className="h-10 gap-1.5" disabled={action.isPending}>
             <UserPlus size={15} /> Approve email
           </Button>
@@ -94,13 +94,14 @@ export function Customers() {
       </div>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-muted/50 p-1">
+        <div className="flex flex-wrap gap-1 rounded-xl border border-border bg-muted/50 p-1">
           {TABS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
+              aria-pressed={tab === id}
               onClick={() => setTab(id)}
               className={cn(
-                'flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all',
+                'flex min-h-10 flex-auto items-center justify-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all',
                 tab === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -115,7 +116,7 @@ export function Customers() {
         </div>
         <div className="relative lg:w-72">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email, mobile…" className="h-9 pl-8" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search customers" placeholder="Search name, email, mobile…" className="h-9 pl-8" />
         </div>
       </div>
 

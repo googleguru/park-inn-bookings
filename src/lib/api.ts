@@ -27,6 +27,9 @@ export async function callApi<T>(
     res = await fetch(url, {
       method: "POST",
       redirect: "follow",
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ ...payload, action, ...(token ? { token } : {}) }),
     });
@@ -38,6 +41,9 @@ export async function callApi<T>(
     body = await res.json();
   } catch {
     throw new ApiError("The booking system sent an unexpected reply. Please try again.", "SERVER");
+  }
+  if (!body || typeof body.ok !== "boolean" || (body.ok && !res.ok)) {
+    throw new ApiError("Unexpected booking system response. Please refresh before trying again.", "SERVER");
   }
   if (!body.ok) throw new ApiError(body.error ?? "Something went wrong.", body.code ?? "SERVER");
   return body.data as T;

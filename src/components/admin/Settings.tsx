@@ -80,10 +80,9 @@ export function Settings() {
   const [importResult, setImportResult] = useState<{ imported: number; skipped: string[] } | null>(null);
 
   useEffect(() => {
-    if (!data) return;
-    setVenueName(data.settings.venueName);
-    setNotifyEmail(data.settings.notifyEmail);
-  }, [data]);
+    setVenueName(data?.settings.venueName ?? '');
+    setNotifyEmail(data?.settings.notifyEmail ?? '');
+  }, [data?.settings.venueName, data?.settings.notifyEmail]);
 
   const admins = useMemo(() => {
     const owner = data?.settings.ownerEmail;
