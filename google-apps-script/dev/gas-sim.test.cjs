@@ -715,3 +715,65 @@ test('logout revokes only the selected customer session, including legacy tokens
   assert.equal([...g.props.keys()].filter(k => k.startsWith('customer-revoked:')).length, 1);
   assert.equal(g.call('me', { token: first }).code, 'AUTH');
 });
+
+describe('account and input safeguards', () => {
+  test('role changes invalidate both live sessions and outstanding codes', () => {
+    const { owner, staff } = addAdmin();
+    const email = 'staff@example.com';
+    g.call('sendCode', { email, purpose: 'admin' });
+    const code = lastCode(email);
+    assert.equal(g.call('adminAdd', { token: owner, email, role: 'super_admin' }).ok, true);
+    assert.equal(g.call('adminPing', { token: staff }).ok, false);
+    assert.equal(g.call('verifyCode', { email, purpose: 'admin', code }).code, 'CODE');
+    const fresh = adminToken(email);
+    assert.equal(g.call('adminPing', { token: fresh }).data.role, 'super_admin');
+    assert.equal(g.call('adminAdd', { token: owner, email, role: 'admin' }).ok, true);
+    assert.equal(g.call('adminPing', { token: fresh }).ok, false);
+  });
+
+  test('unknown staff receive the same resend limit without sending mail', () => {
+    const req = { email: 'unknown@example.com', purpose: 'admin' };
+    for (let i = 0; i < 3; i++) assert.ok(g.call('sendCode', req).ok);
+    assert.equal(g.call('sendCode', req).code, 'RATE_LIMIT');
+    assert.equal(g.outbox.length, 0);
+  });
+
+  test('requires a single address and exactly six digits', () => {
+    for (const email of ['a,b@example.com', 'a;b@example.com', [OWNER]]) {
+      assert.equal(g.call('sendCode', { email }).ok, false);
+    }
+    const email = 'guest@example.com';
+    g.call('sendCode', { email });
+    const code = lastCode(email);
+    assert.equal(g.call('verifyCode', { email, code: 'x' + code }).code, 'CODE');
+    assert.equal(g.call('verifyCode', { email, code }).ok, true);
+  });
+
+  test('rejects implicit conversions in financial and booking records', () => {
+    const token = adminToken();
+    for (const value of [true, [25], '0x10']) {
+      assert.equal(g.call('moneyAdd', { token, type: 'income', category: 'Other income', date: FUTURE[0], amount: value }).ok, false);
+      assert.equal(g.call('bookingCreate', booking({ token, status: 'pending', guests: value })).ok, false);
+    }
+    assert.equal(g.call('adminData', { token }).data.money.length, 0);
+  });
+});
+
+test('queued changes stop if a session ends while waiting for the sheet', () => {
+  const { a, c } = approvedCustomer();
+  const locks = g.context.LockService;
+  const original = locks.getScriptLock;
+  function endSessionBeforeLock(token) {
+    locks.getScriptLock = () => {
+      locks.getScriptLock = original;
+      assert.equal(g.call('logout', { token }).ok, true);
+      return original();
+    };
+  }
+  endSessionBeforeLock(c);
+  assert.equal(g.call('bookingRequest', booking({ token: c })).code, 'AUTH');
+  endSessionBeforeLock(a);
+  assert.equal(g.call('settingsSave', { token: a, bookingEnabled: false }).ok, false);
+  assert.equal(g.get('status').data.bookingEnabled, true);
+  assert.equal(g.call('adminData', { token: adminToken() }).data.bookings.length, 0);
+});

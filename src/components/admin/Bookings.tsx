@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { useAdmin, useAdminAction, useAdminData } from '@/contexts/AdminContext';
 import type { Booking, BookingStatus, MoneyEntry } from '@/lib/api';
-import { BOOKING_STATUS, EVENT_TYPES, TIME_SLOTS, eventTypeLabel, slotLabel } from '@/lib/booking';
+import { venueToday, BOOKING_STATUS, EVENT_TYPES, TIME_SLOTS, eventTypeLabel, slotLabel } from '@/lib/booking';
 import { exportToCSV, formatCurrency, formatDate } from '@/lib/exportUtils';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,7 @@ import { useToast } from '@/hooks/use-toast';
 
 type Tab = 'requests' | 'upcoming' | 'past' | 'closed' | 'all';
 
-const today = () => format(new Date(), 'yyyy-MM-dd');
+const today = () => format(venueToday(), 'yyyy-MM-dd');
 
 const TABS: { id: Tab; label: string; match: (b: Booking, t: string) => boolean }[] = [
   { id: 'requests', label: 'Requests', match: (b) => b.status === 'pending' },
@@ -167,13 +167,14 @@ export function Bookings() {
       </div>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-muted/50 p-1">
+        <div className="flex flex-wrap gap-1 rounded-xl border border-border bg-muted/50 p-1">
           {TABS.map(({ id, label }) => (
             <button
               key={id}
+              aria-pressed={tab === id}
               onClick={() => setTab(id)}
               className={cn(
-                'flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-all',
+                'flex min-h-10 flex-auto items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-all',
                 tab === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -187,7 +188,7 @@ export function Bookings() {
         </div>
         <div className="relative lg:w-72">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, mobile, date…" className="h-9 pl-8" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search bookings" placeholder="Name, mobile, date or ID" className="h-9 pl-8" />
         </div>
       </div>
 
@@ -345,7 +346,7 @@ export function Bookings() {
               </Select>
             </Field>
             <Field label="Total amount (₹)">
-              <Input type="number" min={0} step="1" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="e.g. 150000" />
+              <Input type="number" min={0} step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="e.g. 150000" />
             </Field>
             <Field label="Admin note" className="sm:col-span-2">
               <Input maxLength={500} value={form.adminNote} onChange={(e) => setForm({ ...form, adminNote: e.target.value })} placeholder="Only admins see this" />
@@ -375,7 +376,7 @@ export function Bookings() {
           </DialogHeader>
           <form onSubmit={savePayment} className="space-y-4">
             <Field label="Amount received (₹)">
-              <Input type="number" min={1} step="1" required autoFocus value={payment.amount} onChange={(e) => setPayment({ ...payment, amount: e.target.value })} />
+              <Input type="number" min={0.01} step="0.01" required autoFocus value={payment.amount} onChange={(e) => setPayment({ ...payment, amount: e.target.value })} />
             </Field>
             <Field label="Date received">
               <Input type="date" required value={payment.date} onChange={(e) => setPayment({ ...payment, date: e.target.value })} />

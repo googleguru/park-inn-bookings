@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { format } from 'date-fns';
+import { venueToday } from '@/lib/booking';
+import { addDays, format } from 'date-fns';
 import { ArrowDownRight, MapPin } from 'lucide-react';
 import { isApiConfigured } from '@/lib/api';
 
@@ -37,7 +38,7 @@ const webpSrcSet = [
 ].join(', ');
 
 export default function Hero({ onDate }: { onDate: (date: Date) => void }) {
-  const today = format(new Date(), 'yyyy-MM-dd');
+  const today = format(venueToday(), 'yyyy-MM-dd');
   const [day, setDay] = useState(today);
 
   return (
@@ -52,7 +53,7 @@ export default function Hero({ onDate }: { onDate: (date: Date) => void }) {
         }}>
           <label htmlFor="visit-date">Event date</label>
           <div className="venue-date-controls">
-            <input id="visit-date" type="date" required min={today} value={day} onChange={event => setDay(event.target.value)} />
+            <input id="visit-date" type="date" required min={today} max={format(addDays(venueToday(), 730), 'yyyy-MM-dd')} value={day} onChange={event => setDay(event.target.value)} />
             <button type="submit">Check availability <ArrowDownRight size={17} aria-hidden="true" /></button>
           </div>
           {!isApiConfigured && <a href="tel:+919841414699">Call the venue for availability</a>}

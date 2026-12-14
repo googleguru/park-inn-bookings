@@ -27,7 +27,7 @@ export function Activity() {
         <p className="text-xs font-medium uppercase tracking-[0.2em] text-primary">History</p>
         <h1 className="mt-1 text-3xl font-semibold">Activity</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          A record of sign-ins and changes. Also kept in the Activity tab of your Google Sheet.
+          The latest 300 sign-ins and changes are shown in India Standard Time. The Activity sheet has the full history.
         </p>
       </div>
 
@@ -44,6 +44,9 @@ export function Activity() {
             {people.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
           </SelectContent>
         </Select>
+        {(search || who !== 'all') && (
+          <Button variant="outline" onClick={() => { setSearch(''); setWho('all'); }}>Clear filters</Button>
+        )}
       </div>
 
       <div className="rounded-2xl border border-border bg-card shadow-soft">
@@ -62,7 +65,7 @@ export function Activity() {
         ) : (
           <ul className="divide-y divide-border">
             {visible.map((e, i) => (
-              <li key={`${e.time}-${i}`} className="grid gap-1 px-4 py-3 text-sm md:grid-cols-[11rem_14rem_10rem_1fr] md:gap-4">
+              <li key={`${e.time}-${i}`} className="grid gap-1 px-4 py-3 text-sm xl:grid-cols-[11rem_14rem_10rem_minmax(0,1fr)] md:gap-4">
                 <span className="text-xs text-muted-foreground md:text-sm">{formatDateTime(e.time)}</span>
                 <span className="break-all font-medium md:truncate md:break-normal">{e.who}</span>
                 <span className="font-medium text-primary">{e.action}</span>

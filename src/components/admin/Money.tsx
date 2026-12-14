@@ -13,7 +13,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useAdmin, useAdminAction, useAdminData } from '@/contexts/AdminContext';
 import { ApiError, type MoneyEntry, type MoneyType } from '@/lib/api';
-import { MONEY_CATEGORIES, eventTypeLabel } from '@/lib/booking';
+import { venueToday, MONEY_CATEGORIES, eventTypeLabel } from '@/lib/booking';
 import { exportToCSV, formatCurrency, formatDate } from '@/lib/exportUtils';
 import { cn } from '@/lib/utils';
 
@@ -21,11 +21,11 @@ const ALL = 'all';
 const BOOKING_PAYMENT = 'Booking payment';
 const ALL_CATEGORIES = [...MONEY_CATEGORIES.income, ...MONEY_CATEGORIES.expense];
 const sum = (xs: MoneyEntry[]) => xs.reduce((a, m) => a + m.amount, 0);
-const today = () => format(new Date(), 'yyyy-MM-dd');
+const today = () => format(venueToday(), 'yyyy-MM-dd');
 
 function monthOptions() {
   return Array.from({ length: 24 }, (_, i) => {
-    const d = subMonths(new Date(), i);
+    const d = subMonths(venueToday(), i);
     return { value: format(d, 'yyyy-MM'), label: format(d, 'MMMM yyyy') };
   });
 }
@@ -36,7 +36,7 @@ export function Money() {
   const action = useAdminAction();
   const { toast } = useToast();
 
-  const [month, setMonth] = useState(format(new Date(), 'yyyy-MM'));
+  const [month, setMonth] = useState(format(venueToday(), 'yyyy-MM'));
   const [typeFilter, setTypeFilter] = useState<string>(ALL);
   const [categoryFilter, setCategoryFilter] = useState<string>(ALL);
   const [adding, setAdding] = useState<MoneyType | null>(null);
@@ -316,7 +316,7 @@ function AddDialog({ type, bookings, pending, onClose, onSave }: AddDialogProps)
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="money-amount">Amount (₹)</Label>
-              <Input id="money-amount" type="number" inputMode="decimal" min="0" step="any" placeholder="0"
+              <Input id="money-amount" type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0"
                 value={amount} onChange={e => setAmount(e.target.value)} />
             </div>
           </div>

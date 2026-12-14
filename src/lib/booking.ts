@@ -1,5 +1,9 @@
 import type { BookingStatus, MoneyType } from "@/lib/api";
 
+// Represent the venue's calendar day in the date picker's local coordinates.
+const venueDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' });
+export const venueToday = () => new Date(venueDay.format(new Date()) + 'T12:00:00');
+
 // Keys must match SLOTS / EVENT_TYPES / MONEY_CATEGORIES in google-apps-script/Code.gs.
 export const TIME_SLOTS = [
   ["morning", "Morning (9 AM – 12 PM)"],

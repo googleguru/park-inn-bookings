@@ -61,7 +61,7 @@ const BookingModal = ({ open, onOpenChange, selectedDate, onBookingSuccess }: Bo
 
     const name = formData.name.trim();
     const mobile = formData.mobile.replace(/[\s-]/g, "");
-    const guests = parseInt(formData.guests, 10);
+    const guests = Number(formData.guests);
     if (!name) {
       toast.error("Please enter your name.");
       return;

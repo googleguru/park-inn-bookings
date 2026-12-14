@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { format } from "date-fns";
+import { venueToday } from "@/lib/booking";
+import { addDays, format, startOfDay } from "date-fns";
 import { toast } from "sonner";
 import { CheckCircle, Lock, Clock, Hourglass, Loader2, Phone, ShieldCheck, ShieldX } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
@@ -15,10 +16,10 @@ import { api, ApiError, isApiConfigured, type SystemStatus } from "@/lib/api";
 type DateStatus = "available" | "pending" | "booked";
 
 const BookingCalendar = ({ visitDate }: { visitDate?: Date }) => {
-  const [month, setMonth] = useState(new Date());
+  const [month, setMonth] = useState(venueToday);
   const [availabilityReady, setAvailabilityReady] = useState(false);
   const { customer, loading, openSignIn, requestAccess } = useClientAuth();
-  const [date, setDate] = useState<Date | undefined>(new Date());
+  const [date, setDate] = useState<Date>(venueToday);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [showBookingModal, setShowBookingModal] = useState(false);
   const accessDialog = useRef<HTMLDialogElement>(null);
@@ -37,37 +38,45 @@ const BookingCalendar = ({ visitDate }: { visitDate?: Date }) => {
     if (showAccessPrompt && customer && dialog && !dialog.open) dialog.showModal();
   }, [showAccessPrompt, customer]);
 
-  const fetchAvailability = useCallback(async () => {
+  const latest = useRef(0);
+  const [checking, setChecking] = useState(isApiConfigured);
+  const refresh = useCallback(async () => {
+    const id = ++latest.current;
+    setChecking(true);
     try {
-      const res = await api<{ dates: Record<string, DateStatus> }>("availability");
-      setBookedDates(res.dates);
+      const [system, availability] = await Promise.all([
+        api<SystemStatus>("status"),
+        api<{ dates: Record<string, DateStatus> }>("availability"),
+      ]);
+      if (id !== latest.current) return;
+      setStatus(system);
+      setBookedDates(availability.dates);
       setAvailabilityReady(true);
-    } catch (err) {
-      setAvailabilityReady(false);
-      console.error("Error fetching availability:", err);
+    } catch {
+      if (id === latest.current) setAvailabilityReady(false);
+    } finally {
+      if (id === latest.current) {
+        setStatusLoaded(true);
+        setChecking(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!isApiConfigured) return;
-    const refresh = () => {
-      api<SystemStatus>("status")
-        .then(setStatus)
-        .catch(() => setStatus(null))
-        .finally(() => setStatusLoaded(true));
-      void fetchAvailability();
-    };
-    refresh();
+    void refresh();
     const id = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(id);
-  }, [fetchAvailability]);
+  }, [refresh]);
 
+  const first = startOfDay(venueToday());
+  const last = addDays(first, 730);
   const bookingOpen = !!status?.configured && status.bookingEnabled && availabilityReady;
 
   const getDateStatus = (d: Date): DateStatus => bookedDates[format(d, "yyyy-MM-dd")] ?? "available";
 
   const handleDateClick = (d: Date | undefined) => {
-    if (!d) return;
+    if (!d || loading || !statusLoaded) return;
     if (getDateStatus(d) === "booked") {
       toast.error("This date is already booked at Dhanlakshmi Park Inn. Please choose another date 💛", { duration: 4000 });
       return;
@@ -125,6 +134,9 @@ const BookingCalendar = ({ visitDate }: { visitDate?: Date }) => {
   };
 
   const access = customer?.access;
+  const state = getDateStatus(date);
+  const failed = isApiConfigured && statusLoaded && !availabilityReady;
+  const canRequest = bookingOpen && state !== "booked" && date >= first && date < addDays(last, 1);
 
   return (
     <section id="calendar" tabIndex={-1} className="venue-calendar reveal">
@@ -132,8 +144,30 @@ const BookingCalendar = ({ visitDate }: { visitDate?: Date }) => {
         <div className="min-w-0">
           <h2 className="text-fluid-h2 font-semibold mb-4">Booking Calendar</h2>
           <p className="text-fluid-body text-muted-foreground max-w-[60ch]">
-            Select an available date to book your event at Dhanlakshmi Park Inn
+            Choose a date to request your event. The venue will confirm your booking by email.
           </p>
+          <div className="mt-5 rounded-2xl border bg-card p-5 text-left shadow-sm">
+            <div aria-live="polite">
+              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Selected date</p>
+              <p className="mt-1 font-serif text-2xl">{format(date, "EEEE, d MMMM yyyy")}</p>
+              <p className="mt-2 text-sm">
+                {!statusLoaded ? "Checking availability…" : failed ? "We couldn’t check this date."
+                  : !bookingOpen ? "Online requests are closed."
+                  : state === "booked" ? "Already booked. Please choose another date."
+                  : state === "pending" ? "Another request is pending. You can still send yours."
+                  : "Available for a booking request."}
+              </p>
+            </div>
+            {canRequest && (
+              <Button className="mt-4 w-full rounded-full" disabled={loading} onClick={() => handleDateClick(date)}>
+                {!customer ? "Sign in to request this date" : access === "approved" ? "Request this date"
+                  : access === "none" ? "Request booking access" : "View access status"}
+              </Button>
+            )}
+            {failed && <Button className="mt-4" variant="outline" disabled={checking} onClick={refresh}>
+              {checking ? "Checking…" : "Try again"}
+            </Button>}
+          </div>
           {statusLoaded && !bookingOpen && (
             <p className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-primary/25 bg-accent/50 px-5 py-2 text-sm">
               <Phone className="h-3.5 w-3.5 text-primary" />
@@ -157,18 +191,17 @@ const BookingCalendar = ({ visitDate }: { visitDate?: Date }) => {
 
         <div className="min-w-0">
           <Card className="relative overflow-hidden rounded-xl border-border p-2 sm:p-6">
-            {bookingOpen && <div className="flex flex-wrap gap-4 justify-center mb-8">
-              <Badge variant="outline" className="flex items-center gap-2 rounded-full px-4 py-1.5 font-medium bg-success/10 border-success/30">
+            {bookingOpen && <div className="flex flex-wrap gap-2 justify-center mb-4">
+              <Badge variant="outline" className="flex items-center gap-1 rounded-full px-2 py-1.5 font-medium bg-success/10 border-success/30">
                 <CheckCircle className="w-4 h-4 text-success" />Available
               </Badge>
-              <Badge variant="outline" className="flex items-center gap-2 rounded-full px-4 py-1.5 font-medium bg-warning/10 border-warning/30">
+              <Badge variant="outline" className="flex items-center gap-1 rounded-full px-2 py-1.5 font-medium bg-warning/10 border-warning/30">
                 <Clock className="w-4 h-4 text-warning" />Requested
               </Badge>
-              <Badge variant="outline" className="flex items-center gap-2 rounded-full px-4 py-1.5 font-medium bg-destructive/10 border-destructive/30">
+              <Badge variant="outline" className="flex items-center gap-1 rounded-full px-2 py-1.5 font-medium bg-destructive/10 border-destructive/30">
                 <Lock className="w-4 h-4 text-destructive" />Booked
               </Badge>
             </div>}
-            {date && <p aria-live="polite" className="mb-4 text-center font-medium">{format(date, "EEEE, d MMMM yyyy")}{bookingOpen ? " · " + getDateStatus(date) : " · Call to confirm"}</p>}
             <div className="flex justify-center">
               <Calendar
                 mode="single"
@@ -182,7 +215,11 @@ const BookingCalendar = ({ visitDate }: { visitDate?: Date }) => {
                 modifiers={bookingOpen ? modifiers : {}}
                 modifiersStyles={modifiersStyles}
                 className="rounded-lg bg-background p-1 sm:p-3"
-                disabled={(d) => format(d, "yyyy-MM-dd") < format(new Date(), "yyyy-MM-dd")}
+                fromDate={first}
+                toDate={last}
+                disabled={(d) => d < first || d > last}
+                labels={{ labelDay: d => format(d, "EEEE, d MMMM yyyy") + (bookingOpen ? ", " + getDateStatus(d) : "") }}
+                classNames={{ day_selected: "ring-2 ring-primary ring-offset-2" }}
               />
             </div>
           </Card>
@@ -261,7 +298,7 @@ const BookingCalendar = ({ visitDate }: { visitDate?: Date }) => {
         open={showBookingModal}
         onOpenChange={setShowBookingModal}
         selectedDate={selectedDate}
-        onBookingSuccess={fetchAvailability}
+        onBookingSuccess={refresh}
       />
     </section>
   );

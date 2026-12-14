@@ -48,15 +48,19 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
 
   const clearSession = useCallback(() => {
     sessionStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(LAST_ACTIVITY_KEY);
     setToken(null);
     setAdminUser(null);
     queryClient.removeQueries({ queryKey: ['admin-data'] });
   }, [queryClient]);
 
   const endSession = useCallback((message: string) => {
+    const current = loadStored()?.token;
+    if (current && current !== token) return;
     clearSession();
     setAuthError(message);
-  }, [clearSession]);
+    if (current) void api('logout', {}, current).catch(() => undefined);
+  }, [clearSession, token]);
 
   const sendCode = async (email: string) => {
     setAuthError(null);
@@ -66,7 +70,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const verifyCode = async (email: string, code: string) => {
     const res = await api<{ token: string; admin: AdminUser }>('verifyCode', { email, code, purpose: 'admin' });
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(res));
-    localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+    sessionStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
     setToken(res.token);
     setAdminUser(res.admin);
     setAuthError(null);
@@ -79,7 +83,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
     api<{ token: string; admin: AdminUser }>('googleAdminLogin', { code: googleReturn.code, verifier: googleReturn.verifier })
       .then(res => {
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(res));
-        localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+        sessionStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
         setToken(res.token); setAdminUser(res.admin); setAuthError(null);
       }).catch(err => setAuthError(err.message));
   }, []);
@@ -95,7 +99,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!token) return;
     const id = window.setInterval(async () => {
-      const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) ?? 0);
+      const last = Number(sessionStorage.getItem(LAST_ACTIVITY_KEY) ?? 0);
       if (Date.now() - last > PING_MS) return;
       try {
         await api('adminPing', {}, token);
@@ -131,6 +135,7 @@ export function useAdminData() {
     queryFn: () => api<AdminData>('adminData', {}, token),
     enabled: !!token,
     staleTime: 30_000,
+    gcTime: 0,
     refetchOnWindowFocus: true,
     retry: (count, err) => !(err instanceof ApiError && SESSION_ENDED_CODES.includes(err.code)) && count < 1,
   });

@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { LAST_ACTIVITY_KEY, useAdmin } from '@/contexts/AdminContext';
+import { LAST_ACTIVITY_KEY, useAdmin, useAdminData } from '@/contexts/AdminContext';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import {
   LayoutDashboard, CalendarDays, Wallet, Users, ClipboardList, Settings, LogOut,
-  Menu, Sun, Moon, ShieldCheck, Lock,
+  Menu, Sun, Moon, RefreshCw, ShieldCheck, Lock,
 } from 'lucide-react';
 
 const IDLE_LIMIT_MS = 15 * 60 * 1000;
@@ -28,7 +28,7 @@ const NAV = [
   { to: '/admin/settings',   label: 'Settings',           icon: Settings },
 ];
 
-function SidebarNav({ role, onNav }: { role: string; onNav?: () => void }) {
+function SidebarNav({ role, pending, onNav }: { role: string; pending: Record<string, number>; onNav?: () => void }) {
   const { adminUser, signOut } = useAdmin();
   const navigate = useNavigate();
   const badge = ROLE_BADGE[role];
@@ -71,6 +71,12 @@ function SidebarNav({ role, onNav }: { role: string; onNav?: () => void }) {
                 )}
                 <Icon size={16} className="relative" />
                 <span className="relative font-medium">{label}</span>
+                {pending[to] > 0 && (
+                  <span className={cn('relative ml-auto rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums',
+                    isActive ? 'bg-secondary text-gold' : 'bg-gold/15 text-gold')}>
+                    {pending[to]}<span className="sr-only"> pending</span>
+                  </span>
+                )}
               </span>
             )}
           </NavLink>
@@ -107,7 +113,7 @@ function SidebarNav({ role, onNav }: { role: string; onNav?: () => void }) {
   );
 }
 
-/** Locks the console after 15 minutes without activity (also across closed tabs). */
+/** Locks the console after 15 minutes of inactivity in this tab. */
 function useIdleLock(onLock: () => void) {
   const [remainingMs, setRemainingMs] = useState(IDLE_LIMIT_MS);
   const lastWrite = useRef(0);
@@ -116,25 +122,28 @@ function useIdleLock(onLock: () => void) {
 
   const touch = useCallback(() => {
     const now = Date.now();
-    // Throttle storage writes; mousemove fires constantly.
     if (now - lastWrite.current < 5_000) return;
-    lastWrite.current = now;
-    localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
-  }, []);
-
-  useEffect(() => {
-    const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) ?? 0);
-    if (last && Date.now() - last > IDLE_LIMIT_MS) {
+    const last = Number(sessionStorage.getItem(LAST_ACTIVITY_KEY));
+    if (!last || Date.now() - last >= IDLE_LIMIT_MS) {
       onLockRef.current();
       return;
     }
-    lastWrite.current = 0;
-    touch();
+    lastWrite.current = now;
+    sessionStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+  }, []);
+
+  useEffect(() => {
+    const last = Number(sessionStorage.getItem(LAST_ACTIVITY_KEY) ?? 0);
+    if (!last || Date.now() - last >= IDLE_LIMIT_MS) {
+      onLockRef.current();
+      return;
+    }
+    lastWrite.current = last;
 
     const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
     events.forEach(e => window.addEventListener(e, touch, { passive: true, capture: true }));
     const id = window.setInterval(() => {
-      const idle = Date.now() - Number(localStorage.getItem(LAST_ACTIVITY_KEY) ?? Date.now());
+      const idle = Date.now() - Number(sessionStorage.getItem(LAST_ACTIVITY_KEY));
       const left = IDLE_LIMIT_MS - idle;
       setRemainingMs(left);
       if (left <= 0) onLockRef.current();
@@ -183,20 +192,24 @@ export function AdminLayout() {
   }, [isDark]);
 
   const lock = useCallback(() => {
-    localStorage.removeItem(LAST_ACTIVITY_KEY);
     endSession('The admin console locked after 15 minutes of inactivity. Sign in again to continue.');
     navigate('/admin', { replace: true });
   }, [endSession, navigate]);
 
   const { remainingMs, stayActive } = useIdleLock(lock);
+  const { data, dataUpdatedAt, isFetching, isError, refetch } = useAdminData();
+  const pending = {
+    '/admin/bookings': data?.bookings.filter(b => b.status === 'pending').length ?? 0,
+    '/admin/customers': data?.customers.filter(c => c.status === 'pending').length ?? 0,
+  };
   const current = NAV.find(n => location.pathname.startsWith(n.to));
 
   if (!adminUser) return null;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-muted/40 text-foreground">
+    <div className="flex h-dvh overflow-hidden bg-muted/40 text-foreground">
       <aside className="hidden w-64 shrink-0 lg:flex lg:flex-col">
-        <SidebarNav role={adminUser.role} />
+        <SidebarNav pending={pending} role={adminUser.role} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -209,7 +222,8 @@ export function AdminLayout() {
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-72 border-0 p-0">
-                <SidebarNav role={adminUser.role} onNav={() => setMobileOpen(false)} />
+                <SheetTitle className="sr-only">Admin navigation</SheetTitle>
+                <SidebarNav pending={pending} role={adminUser.role} onNav={() => setMobileOpen(false)} />
               </SheetContent>
             </Sheet>
             <div>
@@ -219,6 +233,14 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-2">
+            <span role="status" className="hidden text-xs text-muted-foreground md:block">
+              {isFetching ? 'Updating…' : isError ? 'Update failed' : dataUpdatedAt ?
+                'Updated ' + new Date(dataUpdatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}
+            </span>
+            <Button variant="ghost" size="icon" className="rounded-full" aria-label="Refresh admin data"
+              title="Refresh admin data" disabled={isFetching} onClick={() => void refetch()}>
+              <RefreshCw size={16} className={cn(isFetching && 'animate-spin')} />
+            </Button>
             <span className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground sm:flex">
               <Lock size={12} className="text-primary" />
               Auto-lock in {Math.max(1, Math.ceil(remainingMs / 60_000))} min
@@ -243,7 +265,20 @@ export function AdminLayout() {
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             className="mx-auto max-w-7xl p-4 lg:p-8"
           >
-            <Outlet />
+            {isError && !data ? (
+              <section role="alert" className="mx-auto max-w-md rounded-2xl border bg-card p-8 text-center">
+                <h1 className="text-xl font-semibold">Couldn’t load {current?.label.toLowerCase()}</h1>
+                <p className="my-4 text-sm text-muted-foreground">Check your connection and try again.</p>
+                <Button disabled={isFetching} onClick={() => void refetch()}>Try again</Button>
+              </section>
+            ) : (
+              <>
+                {isError && <p role="alert" className="mb-4 rounded-xl border p-3 text-sm">Refresh failed. The last saved data may be out of date.</p>}
+                <Suspense fallback={<p role="status">Loading {current?.label}…</p>}>
+                  <Outlet />
+                </Suspense>
+              </>
+            )}
           </motion.div>
         </main>
       </div>
