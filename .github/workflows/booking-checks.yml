@@ -82,6 +82,8 @@ jobs:
           "$browser" wait --text 'Approval pending'
           "$browser" wait --fn 'document.documentElement.scrollWidth <= window.innerWidth'
           "$browser" open "${url}#/admin"
+          # The staff route loads on demand and checks the configured sign-in method.
+          "$browser" wait '#signin-email'
           "$browser" fill '#signin-email' owner@example.com
           "$browser" find role button click --name 'Send code'
           "$browser" wait '[aria-label="6-digit code"]'
