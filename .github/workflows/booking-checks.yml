@@ -62,12 +62,16 @@ jobs:
           code=$(curl -fsS http://127.0.0.1:8787/dev/outbox | jq -er '[.[] | select(.to=="priya.sharma@example.com") | .subject | match("^[0-9]{6}").string] | last')
           "$browser" fill '[aria-label="6-digit code"]' "$code"
           "$browser" wait --text "Let's Plan Your Event"
+          "$browser" wait --fn 'document.querySelector("[role=dialog][data-state=open]")?.getAnimations().length === 0'
           "$browser" click '#eventType'
           "$browser" find role option click --name 'Wedding'
           "$browser" fill '#guests' 50
           "$browser" click '#timeSlot'
           "$browser" find role option click --name 'Full day'
-          "$browser" click '#terms'
+          "$browser" wait --fn 'document.querySelector("#timeSlot")?.getAttribute("aria-expanded") === "false" && !document.querySelector("[role=listbox]")'
+          "$browser" focus '#terms'
+          "$browser" press Space
+          "$browser" wait '#terms[aria-checked=true]'
           "$browser" find role button click --name 'Submit Booking Request'
           "$browser" wait --text 'Booking request sent for'
           "$browser" open "${url}#/profile"
