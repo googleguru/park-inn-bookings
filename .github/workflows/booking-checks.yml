@@ -83,8 +83,10 @@ jobs:
           # form -- they get the approval gate. That gate is a native <dialog>
           # opened with showModal(), so this is also the only coverage of the
           # top-layer path, which sits inside an animated, clipped section.
+          "$browser" find role button click --name 'Check availability'
+          "$browser" wait --text "Sign in with your email to request a booking"
           "$browser" wait --text "Sign in to request this date"
-          "$browser" click 'button[role=gridcell][aria-selected=true]'
+          "$browser" find role button click --name 'Sign in to request this date'
           "$browser" wait '#signin-email'
           "$browser" fill '#signin-email' meena.iyer@example.com
           "$browser" find role button click --name 'Send code'
