@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { consumeGoogleReturn } from '@/lib/googleAdmin';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, SESSION_ENDED_CODES, type AdminData, type AdminRole } from '@/lib/api';
@@ -40,9 +40,9 @@ function loadStored(): { token: string; admin: AdminUser } | null {
 }
 
 export function AdminProvider({ children }: { children: React.ReactNode }) {
-  const stored = useRef(loadStored());
-  const [token, setToken] = useState<string | null>(stored.current?.token ?? null);
-  const [adminUser, setAdminUser] = useState<AdminUser | null>(stored.current?.admin ?? null);
+  const [stored] = useState(loadStored);
+  const [token, setToken] = useState<string | null>(stored?.token ?? null);
+  const [adminUser, setAdminUser] = useState<AdminUser | null>(stored?.admin ?? null);
   const [authError, setAuthError] = useState<string | null>(null);
   const queryClient = useQueryClient();
 

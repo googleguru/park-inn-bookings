@@ -7,8 +7,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -18,20 +16,23 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 22
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --audit-level=high
 
       - name: Verify backend and types
         run: |
           npm run test:backend
-          npx tsc --noEmit -p tsconfig.app.json
+          npx --no-install tsc --noEmit -p tsconfig.app.json
 
       - name: Build
         run: npm run build
@@ -39,13 +40,16 @@ jobs:
           # Google Apps Script web-app URL (Settings → Secrets and variables → Actions → Variables).
           VITE_BOOKING_API_URL: ${{ vars.BOOKING_API_URL || 'https://script.google.com/macros/s/AKfycbzUKmoJGcmVhgbVdaf4e5bN65BvAFUbCojoqnknnKqzm5YfwBnbsk2Fn6x9m4jNfaXM/exec' }}
 
-      - uses: actions/configure-pages@v4
+      - run: node scripts/check-pages.mjs
 
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
+    permissions:
+      pages: write
+      id-token: write
     needs: build
     runs-on: ubuntu-latest
     environment:

@@ -118,7 +118,7 @@ function useIdleLock(onLock: () => void) {
   const [remainingMs, setRemainingMs] = useState(IDLE_LIMIT_MS);
   const lastWrite = useRef(0);
   const onLockRef = useRef(onLock);
-  onLockRef.current = onLock;
+  useEffect(() => { onLockRef.current = onLock; }, [onLock]);
 
   const touch = useCallback(() => {
     const now = Date.now();

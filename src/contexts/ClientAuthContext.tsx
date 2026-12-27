@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api, ApiError, isApiConfigured, type AccessStatus, type CustomerProfile } from '@/lib/api';
+import { api, ApiError, SESSION_ENDED_CODES, isApiConfigured, type AccessStatus, type CustomerProfile } from '@/lib/api';
 import SignInDialog from '@/components/SignInDialog';
 
 export type { AccessStatus };
@@ -65,7 +65,7 @@ export function ClientAuthProvider({ children }: { children: React.ReactNode }) 
       const profile = await api<CustomerProfile>('me', {}, token);
       if (localStorage.getItem(STORAGE_KEY) === token) setCustomer(profile);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'AUTH' && localStorage.getItem(STORAGE_KEY) === token) clearSession();
+      if (err instanceof ApiError && SESSION_ENDED_CODES.includes(err.code) && localStorage.getItem(STORAGE_KEY) === token) clearSession();
     }
   }, [token, clearSession]);
 

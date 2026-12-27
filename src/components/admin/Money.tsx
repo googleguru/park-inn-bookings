@@ -42,7 +42,7 @@ export function Money() {
   const [adding, setAdding] = useState<MoneyType | null>(null);
   const [deleting, setDeleting] = useState<MoneyEntry | null>(null);
 
-  const months = useMemo(monthOptions, []);
+  const months = useMemo(() => monthOptions(), []);
   const bookings = useMemo(() => data?.bookings ?? [], [data]);
   const bookingName = (id: string) => bookings.find(b => b.id === id)?.name ?? '';
 

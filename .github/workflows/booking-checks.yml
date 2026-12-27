@@ -1,6 +1,10 @@
 name: Booking checks
 
 on:
+  push:
+    branches: ['security/**']
+  schedule:
+    - cron: '20 3 * * 1'
   pull_request:
   workflow_dispatch:
 
@@ -12,15 +16,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --audit-level=high
       - run: npm run test:backend
       - run: npx --no-install tsc --noEmit -p tsconfig.app.json
       - run: npm run build
+      - run: node scripts/check-pages.mjs
       - name: Exercise an approved customer booking in Chrome
         env:
           TZ: Asia/Kolkata

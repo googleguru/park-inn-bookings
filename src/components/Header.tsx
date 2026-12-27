@@ -69,45 +69,45 @@ function goToSection(id: string) {
   el.focus({ preventScroll: true });
 }
 
+const AuthButton = ({ mobile = false }: { mobile?: boolean }) => {
+  const { customer, openSignIn, signOut, loading } = useClientAuth();
+  if (loading || !isApiConfigured) return null;
+  if (customer) {
+    return (
+      <div className={`flex items-center gap-2 ${mobile ? "py-2" : ""}`}>
+        <Link
+          to="/profile"
+          aria-label="My profile and bookings"
+          className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
+        >
+          <span
+            aria-hidden="true"
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-gold/25 font-serif text-sm"
+          >
+            {(customer.name || customer.email)[0].toUpperCase()}
+          </span>
+          <span className="hidden max-w-[140px] truncate text-xs lg:block">
+            {customer.name || customer.email}
+          </span>
+        </Link>
+        <Button variant="ghost" size="sm" onClick={signOut} className="gap-1.5 rounded-full text-xs">
+          <LogOut size={13} /> Sign out
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <Button size="sm" onClick={() => openSignIn()} className="gap-1.5 rounded-full text-xs">
+      <LogIn size={13} /> Sign in
+    </Button>
+  );
+};
+
 const Header = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const { customer, openSignIn, signOut, loading } = useClientAuth();
   const headerRef = useRef<HTMLElement>(null);
 
   useCurrentSection(headerRef);
-
-  const AuthButton = ({ mobile = false }: { mobile?: boolean }) => {
-    if (loading || !isApiConfigured) return null;
-    if (customer) {
-      return (
-        <div className={`flex items-center gap-2 ${mobile ? "py-2" : ""}`}>
-          <Link
-            to="/profile"
-            aria-label="My profile and bookings"
-            className="flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
-          >
-            <span
-              aria-hidden="true"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-gold/25 font-serif text-sm"
-            >
-              {(customer.name || customer.email)[0].toUpperCase()}
-            </span>
-            <span className="hidden max-w-[140px] truncate text-xs lg:block">
-              {customer.name || customer.email}
-            </span>
-          </Link>
-          <Button variant="ghost" size="sm" onClick={signOut} className="gap-1.5 rounded-full text-xs">
-            <LogOut size={13} /> Sign out
-          </Button>
-        </div>
-      );
-    }
-    return (
-      <Button size="sm" onClick={() => openSignIn()} className="gap-1.5 rounded-full text-xs">
-        <LogIn size={13} /> Sign in
-      </Button>
-    );
-  };
 
   return (
     /* brand-dark makes the header its own colour context — deep green in both

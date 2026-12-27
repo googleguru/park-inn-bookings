@@ -21,6 +21,9 @@ export async function callApi<T>(
   payload: Record<string, unknown> = {},
   token?: string | null,
 ): Promise<T> {
+  if (!isApiConfigured || url !== API_URL) {
+    throw new ApiError("The booking service is not configured correctly.", "NOT_CONFIGURED");
+  }
   let res: Response;
   try {
     // text/plain keeps this a "simple" request: Apps Script can't answer CORS preflights.
